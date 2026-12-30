@@ -1,0 +1,7 @@
+import { cookies } from "next/headers"; import { createHash,randomBytes } from "crypto"; import { db } from "@/lib/db"; import { RoleCode } from "@prisma/client";
+const COOKIE="orda_session"; const hash=(v:string)=>createHash("sha256").update(v).digest("hex");
+export async function createSession(userId:string){const token=randomBytes(32).toString("hex");await db.session.create({data:{tokenHash:hash(token),userId,expiresAt:new Date(Date.now()+1000*60*60*24*14)}});(await cookies()).set(COOKIE,token,{httpOnly:true,secure:process.env.NODE_ENV==="production",sameSite:"lax",path:"/",maxAge:60*60*24*14});}
+export async function currentUser(){const token=(await cookies()).get(COOKIE)?.value;if(!token)return null;const session=await db.session.findUnique({where:{tokenHash:hash(token)},include:{user:{include:{memberships:{include:{organization:true,roles:true}}}}}});if(!session||session.expiresAt<new Date())return null;return session.user;}
+export async function destroySession(){const token=(await cookies()).get(COOKIE)?.value;if(token)await db.session.deleteMany({where:{tokenHash:hash(token)}});(await cookies()).delete(COOKIE);}
+export function rolesOf(user:any):RoleCode[]{return user.memberships.flatMap((m:any)=>m.roles.map((r:any)=>r.code));}
+export function canManage(user:any){const r=rolesOf(user);return r.includes("ADMIN")||r.includes("DIRECTOR")||r.includes("SUPERADMIN");}
